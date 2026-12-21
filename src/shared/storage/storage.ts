@@ -41,6 +41,10 @@ export function save<T>(
 ): SaveResult {
   const key = storageKey(config)
   try {
+    const text = JSON.stringify({ version: config.version, data })
+    // Never replace good data with something load() would reject.
+    if (!read(config, text).ok) return { ok: false, error: 'save-failed' }
+
     const previous = storage.getItem(key)
     if (previous !== null && !read(config, previous).ok) {
       try {
@@ -49,7 +53,7 @@ export function save<T>(
         return { ok: false, error: 'corrupt-copy-failed' }
       }
     }
-    storage.setItem(key, JSON.stringify({ version: config.version, data }))
+    storage.setItem(key, text)
     return { ok: true }
   } catch {
     return { ok: false, error: 'save-failed' }

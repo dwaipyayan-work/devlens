@@ -98,6 +98,36 @@ describe('unreadable data loads the default and is copied to <key>:corrupt befor
     expect(storage.getItem(`${KEY}:corrupt`)).toBe(text)
   })
 
+  test('a later migration step that fails', () => {
+    const text = '{"version":1,"data":["old"]}'
+    const storage = memoryStorage({ [KEY]: text })
+    const failsAtStep2: StoreConfig<Note[]> = {
+      ...notes,
+      migrations: {
+        ...notes.migrations,
+        2: () => {
+          throw new Error('migration bug')
+        },
+      },
+    }
+    expect(load(failsAtStep2, storage)).toEqual([])
+    expect(storage.getItem(`${KEY}:corrupt`)).toBe(text)
+    expect(storage.getItem(KEY)).toBe(text)
+  })
+
+  test('a shape check that throws', () => {
+    const text = '{"version":3,"data":[null]}'
+    const storage = memoryStorage({ [KEY]: text })
+    const throwingCheck: StoreConfig<Note[]> = {
+      ...notes,
+      isValid: (_data): _data is Note[] => {
+        throw new Error('check bug')
+      },
+    }
+    expect(load(throwingCheck, storage)).toEqual([])
+    expect(storage.getItem(`${KEY}:corrupt`)).toBe(text)
+  })
+
   test('saving without loading first also keeps a copy', () => {
     const storage = memoryStorage({ [KEY]: 'broken' })
     expect(save(notes, sample, storage)).toEqual({ ok: true })
@@ -113,6 +143,18 @@ test('a second corrupt value does not overwrite the first corrupt copy', () => {
   load(notes, storage)
   expect(storage.getItem(`${KEY}:corrupt`)).toBe('first')
   expect(storage.getItem(`${KEY}:corrupt-2`)).toBe('second')
+})
+
+test('a third corrupt value gets its own copy', () => {
+  const storage = memoryStorage({
+    [KEY]: 'third',
+    [`${KEY}:corrupt`]: 'first',
+    [`${KEY}:corrupt-2`]: 'second',
+  })
+  load(notes, storage)
+  expect(storage.getItem(`${KEY}:corrupt`)).toBe('first')
+  expect(storage.getItem(`${KEY}:corrupt-2`)).toBe('second')
+  expect(storage.getItem(`${KEY}:corrupt-3`)).toBe('third')
 })
 
 test('loading the same corrupt value again does not add another copy', () => {
@@ -138,6 +180,27 @@ test('a failed save, such as full storage, returns an error and keeps the previo
   const full = failingWrites(inner, () => true)
   expect(save(notes, [], full)).toEqual({ ok: false, error: 'save-failed' })
   expect(load(notes, full)).toEqual(sample)
+})
+
+describe('data that could not be loaded back is not saved and keeps the previous data', () => {
+  const scores: StoreConfig<number[]> = {
+    key: 'scores',
+    version: 1,
+    defaultValue: [],
+    isValid: (data): data is number[] =>
+      Array.isArray(data) && data.every((score) => typeof score === 'number'),
+  }
+
+  test.each([
+    ['NaN, which JSON turns into null', [NaN]],
+    ['undefined, which JSON leaves out', undefined as unknown as number[]],
+  ])('%s', (_name, data) => {
+    const storage = memoryStorage()
+    save(scores, [1, 2], storage)
+    expect(save(scores, data, storage)).toEqual({ ok: false, error: 'save-failed' })
+    expect(load(scores, storage)).toEqual([1, 2])
+    expect(storage.getItem('devlens:scores:corrupt')).toBeNull()
+  })
 })
 
 test('blocked storage loads the default and refuses to save', () => {
