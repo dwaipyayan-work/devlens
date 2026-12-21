@@ -29,6 +29,9 @@ git pull --ff-only          # fast-forward only: fails loudly instead of making 
 git switch -c feat/5-bug-reporter
 ```
 
+In Claude Code, `/features <issue-number>` runs this workflow for one open issue. It asks for
+approval before committing, pushing or opening a pull request.
+
 ## Commit messages
 
 [Conventional Commits](https://www.conventionalcommits.org/):
